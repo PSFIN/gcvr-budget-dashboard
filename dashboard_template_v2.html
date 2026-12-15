@@ -510,6 +510,10 @@
 .summary-grid .card .value { white-space:nowrap; font-size:clamp(1.4rem,1.8vw,1.8rem); }
 .card .value.na, .summary-grid .card .value.na { color:var(--text-dim); font-size:1.15rem; }
 .ms-panel { max-height:340px; overflow:auto; min-width:250px; }
+#pn_prop { max-height:min(560px, 72vh); }
+.ms-option.ms-group { font-weight:800; }
+.ms-option.ms-sub { padding-left:30px; font-weight:500; }
+.ms-option input[type="checkbox"]:indeterminate { accent-color:var(--gc-blue); }
 .ms-option .cnt { margin-left:auto; padding-left:14px; color:var(--text-dim); font-size:.72rem; font-variant-numeric:tabular-nums; }
 
 /* segmented control: rounded pill group, active one in the primary gradient */
@@ -764,18 +768,52 @@ function setLabel(id, opts, selected, allLabel) {
     const n = opts.filter(([v]) => selected.has(v)).length;
     el.textContent = n === opts.length ? allLabel : (n === 0 ? 'None' : (n === 1 ? opts.find(([v]) => selected.has(v))[0] : n + ' selected'));
 }
+const brandName = v => v === 'Non-Resort' ? 'Non-Resort Portfolio' : v;     // the brand inside the Non-Resort group
+function groupedHtml() {
+    const opts = optionValues.prop;
+    const groups = [['Resort', opts.filter(([v]) => propCat(v) === 'Resort')], ['Non-Resort', opts.filter(([v]) => propCat(v) === 'Non-Resort')],
+                    ['Not counted in any brand', opts.filter(([v]) => propCat(v) === null)]].filter(g => g[1].length);
+    const allOn = opts.filter(([v]) => propCat(v) !== null).every(([v]) => F.prop.has(v));
+    const body = groups.map(([g, items]) => `<label class="ms-option ms-group"><input type="checkbox" data-grp="${esc(g)}"> ${esc(g)}<span class="cnt">${items.reduce((t, x) => t + x[1], 0)}</span></label>`
+        + items.map(([v, n]) => `<label class="ms-option ms-sub"><input type="checkbox" data-ms="prop" data-g="${esc(g)}" value="${esc(v)}" ${F.prop.has(v) ? 'checked' : ''}> ${esc(brandName(v))}<span class="cnt">${n}</span></label>`).join('')).join('<div class="ms-divider"></div>');
+    return `<div class="filter-group"><label>Category / Brand</label>
+      <div class="ms-dropdown" id="dd_prop"><button type="button" class="ms-toggle" data-dd="prop"><span class="lbl"></span><span class="ms-chev"></span></button>
+      <div class="ms-panel" id="pn_prop"><label class="ms-option ms-all"><input type="checkbox" data-all="prop" ${allOn ? 'checked' : ''}> All</label><div class="ms-divider"></div>${body}</div></div></div>`;
+}
+function syncGroups() {
+    const pn = document.getElementById('pn_prop'); if (!pn) return;
+    const boxes = [...pn.querySelectorAll('input[data-ms="prop"]')];
+    pn.querySelectorAll('input[data-grp]').forEach(g => {
+        const m = boxes.filter(x => x.dataset.g === g.dataset.grp), on = m.filter(x => x.checked).length;
+        g.checked = m.length > 0 && on === m.length; g.indeterminate = on > 0 && on < m.length;
+    });
+    const a = pn.querySelector('input[data-all]'), counted = boxes.filter(x => propCat(x.value) !== null), n = counted.filter(x => x.checked).length;
+    a.checked = counted.length > 0 && n === counted.length; a.indeterminate = n > 0 && n < counted.length;
+}
+function resetFilters() {
+    DIMS.forEach(d => { F[d.key] = new Set(optionValues[d.key].map(([v]) => v).filter(v => !(d.key === 'prop' && v === 'Not in any property'))); });
+    F.month = new Set(MONTHS.map((_, i) => i)); buildFilters(); render();
+}
+document.addEventListener('click', e => { if (e.target && e.target.id === 'emptyReset') resetFilters(); });
 function buildFilters() {
     const monthOpts = MONTHS.map((m, i) => [String(i), null]);
-    const html = DIMS.map(d => msHtml(d.key, d.label, optionValues[d.key], F[d.key], 'All'))
+    const html = DIMS.filter(d => d.key !== 'cat').map(d => d.key === 'prop' ? groupedHtml() : msHtml(d.key, d.label, optionValues[d.key], F[d.key], 'All'))
         .concat([`<div class="filter-group"><label>Month</label>
           <div class="ms-dropdown" id="dd_month"><button type="button" class="ms-toggle" data-dd="month"><span class="lbl"></span><span class="ms-chev"></span></button>
           <div class="ms-panel" id="pn_month"><label class="ms-option ms-all"><input type="checkbox" data-all="month" checked> Full Year</label><div class="ms-divider"></div>
           ${MONTHS.map((m, i) => `<label class="ms-option"><input type="checkbox" data-ms="month" value="${i}" checked> ${m}</label>`).join('')}</div></div></div>`]).join('');
     document.getElementById('filters').innerHTML = html;
+    syncGroups();
     refreshLabels();
 }
 function refreshLabels() {
     DIMS.forEach(d => setLabel(d.key, optionValues[d.key], F[d.key], 'All'));
+    const pl = document.querySelector('#dd_prop .lbl');
+    if (pl) {
+        const counted = optionValues.prop.map(x => x[0]).filter(v => propCat(v) !== null);
+        const all = counted.every(v => F.prop.has(v)) && !F.prop.has('Not in any property');
+        pl.textContent = all ? 'All brands' : (F.prop.size === 0 ? 'None' : (F.prop.size === 1 ? brandName([...F.prop][0]) : F.prop.size + ' selected'));
+    }
     const el = document.querySelector('#dd_month .lbl');
     el.textContent = F.month.size === 12 ? 'Full Year' : (F.month.size === 0 ? 'None' : (F.month.size === 1 ? MONTHS[[...F.month][0]] : F.month.size + ' months'));
 }
@@ -796,15 +834,22 @@ document.addEventListener('change', e => {
         const pn = document.getElementById('pn_' + id);
         pn.querySelectorAll('input[data-ms]').forEach(cb => { cb.checked = on; });
         if (id === 'month') F.month = new Set(on ? MONTHS.map((_, i) => i) : []);
+        else if (id === 'prop') {                       // "All" = every counted brand; units in no property stay a separate tick
+            F.prop = new Set(on ? optionValues.prop.map(([v]) => v).filter(v => propCat(v) !== null) : []);
+            pn.querySelectorAll('input[data-ms]').forEach(cb => { cb.checked = F.prop.has(cb.value); });
+        }
         else F[id] = new Set(on ? optionValues[id].map(([v]) => v) : []);
+    } else if (t.dataset.grp) {
+        const pn = document.getElementById('pn_prop');
+        pn.querySelectorAll('input[data-ms="prop"]').forEach(cb => { if (cb.dataset.g === t.dataset.grp) cb.checked = t.checked; });
+        F.prop = new Set([...pn.querySelectorAll('input[data-ms="prop"]')].filter(cb => cb.checked).map(cb => cb.value));
     } else if (t.dataset.ms) {
         const id = t.dataset.ms, pn = document.getElementById('pn_' + id);
         const vals = [...pn.querySelectorAll('input[data-ms]')].filter(cb => cb.checked).map(cb => cb.value);
         if (id === 'month') F.month = new Set(vals.map(Number)); else F[id] = new Set(vals);
-        const total = pn.querySelectorAll('input[data-ms]').length;
-        pn.querySelector('input[data-all]').checked = vals.length === total;
+        if (id !== 'prop') pn.querySelector('input[data-all]').checked = vals.length === pn.querySelectorAll('input[data-ms]').length;
     } else return;
-    refreshLabels(); render();
+    syncGroups(); refreshLabels(); render();
 });
 
 // ── Calculations ──
@@ -897,7 +942,7 @@ function renderBreakdown(sel, idx) {
         }
     };
     document.getElementById('breakdownBody').innerHTML = rows.map((r, i) => `<tr style="--r:${i}">${cols.map(c => cell(r, c, false)).join('')}</tr>`).join('')
-        + (rows.length ? `<tr class="q-total">${cols.map(c => cell(tot, c, true)).join('')}</tr>` : `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:28px;">No units match the current filters.</td></tr>`);
+        + (rows.length ? `<tr class="q-total">${cols.map(c => cell(tot, c, true)).join('')}</tr>` : `<tr><td colspan="${cols.length}" style="text-align:center;color:var(--text-muted);padding:28px;">No units match the current filters. <button type="button" class="link-btn" id="emptyReset">Reset filters</button></td></tr>`);
     document.getElementById('breakdownNote').textContent = `${rows.length.toLocaleString('en-US')} ${g === 'unit' ? 'units' : 'groups'} · click a column heading to sort`;
     lastRows = rows; lastCols = cols; lastTot = tot;
 }
@@ -1158,7 +1203,7 @@ function renderConfigTab() {
     return `<div class="panel-card"><h3>Preferences</h3>
         <div class="toggle-row"><div><b>Include retired units in totals</b><span>Retired (“z”) units that still sit in a property keep their revenue in the totals, as in Version 1.</span></div><input type="checkbox" id="prefRetired" ${prefs.retired ? 'checked' : ''}></div>
         <div class="toggle-row"><div><b>Default breakdown</b><span>What the Breakdown table groups by when the page opens.</span></div><div class="field"><select id="prefGroup">${GROUPS.map(([k, l]) => `<option value="${k}" ${prefs.group === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
-        <div class="toggle-row"><div><b>Reset all filters</b><span>Back to Full Year, every category and property (units in no property stay hidden).</span></div><button class="icon-btn" type="button" id="resetFilters">Reset</button></div>
+        <div class="toggle-row"><div><b>Reset all filters</b><span>Back to Full Year and every brand (units in no property stay hidden).</span></div><button class="icon-btn" type="button" id="resetFilters">Reset</button></div>
         <p style="margin-top:10px">These preferences are saved in this browser only.</p></div>
       <div class="grid2">
         <div class="panel-card"><h3>How units are categorized</h3><ul style="margin:6px 0 0 18px;padding:0">
@@ -1202,10 +1247,7 @@ function renderDrawer() {
     if (drawerTab === 'config') {
         document.getElementById('prefRetired').addEventListener('change', e => { prefs.retired = e.target.checked; savePrefs(); render(); });
         document.getElementById('prefGroup').addEventListener('change', e => { prefs.group = e.target.value; savePrefs(); render(); });
-        document.getElementById('resetFilters').addEventListener('click', () => {
-            DIMS.forEach(d => { F[d.key] = new Set(optionValues[d.key].map(([v]) => v).filter(v => !(d.key === 'prop' && v === 'Not in any property'))); });
-            F.month = new Set(MONTHS.map((_, i) => i)); buildFilters(); render();
-        });
+        document.getElementById('resetFilters').addEventListener('click', resetFilters);
     }
 }
 
