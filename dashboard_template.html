@@ -611,7 +611,7 @@
         <span><span class="dot dot-actual"></span>Confirmed actuals from Streamline</span>
         <span><span class="dot dot-cur"></span>Current month (in progress)</span>
     </div>
-    <p class="refresh-note">Data as of <span id="refreshDate"></span><span class="page-updated-wrap"> &nbsp;·&nbsp; Page updated <span class="page-updated"></span></span> &nbsp;·&nbsp; Source: Streamline &nbsp;·&nbsp; Updated automatically every morning<br>Revenue is recognized in the month of check-in &nbsp;·&nbsp; Non-Resort excludes Island Vacations</p>
+    <p class="refresh-note">Data as of <span id="refreshDate"></span><span class="page-updated-wrap"> &nbsp;·&nbsp; Page updated <span class="page-updated"></span></span> &nbsp;·&nbsp; Source: Streamline &nbsp;·&nbsp; Updated automatically every morning<br>Revenue is recognized in the month of check-in &nbsp;·&nbsp; Non-Resort excludes Island Vacations<span id="exclNote"></span></p>
 
     <div class="table-container" style="margin-top:24px;">
         <div class="section-heading">
@@ -647,6 +647,8 @@ const PAGE_UPDATED = "";                      // when this page was built (fille
 const AS_OF_DATE = "2026-10-15";   // ISO date used for weeks-left math below
 const V2_URL = "";                            // address of Version 2 (filled in by build_dashboard.py; empty = no link)
 if (V2_URL) { const a = document.getElementById('v2Link'); a.setAttribute('href', V2_URL); a.hidden = false; }
+const EXCLUSION_NOTE = "";                    // bookings left out of the figures (filled in by build_dashboard.py)
+if (EXCLUSION_NOTE) document.getElementById('exclNote').textContent = ' · ' + EXCLUSION_NOTE;
 
 const rawData = [
     {

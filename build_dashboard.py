@@ -171,7 +171,40 @@ def apply_unit_settings(units, path):
     return settings
 
 
-def load_streamline(pacing_dir, overrides_path=None, settings_path=None):
+def load_exclusions(path):
+    """Optional private booking_exclusions.json: bookings to leave out of every figure, by property and check-in date.
+    {"exclude": [{"property": "YCBR", "checkin_from": "2026-01-01", "checkin_before": "2026-10-01"}]}
+    Nothing is deleted from the Streamline data: remove the file (or the entry) to count them again."""
+    if not path or not os.path.exists(path):
+        return []
+    try:
+        return [({"YCBR": "YCA"}.get(r["property"], r["property"]), date.fromisoformat(r.get("checkin_from", "1900-01-01")),
+                 date.fromisoformat(r["checkin_before"])) for r in json.load(open(path)).get("exclude", [])]
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        sys.exit(f"{path} is not valid ({e})")
+
+
+def apply_exclusions(bookings, units, rules):
+    """Returns the bookings that still count, and prints what was left out."""
+    for prop, first, before in rules:
+        if prop not in units:
+            print(f"  !! WARNING: booking_exclusions.json names an unknown property \"{prop}\"; ignored")
+            continue
+        out = [b for b in bookings if b[0] in units[prop] and first <= b[1] < before]
+        drop = {id(b) for b in out}
+        bookings = [b for b in bookings if id(b) not in drop]
+        print(f"  Exclusions: {unit_config.DISPLAY.get(prop, prop)} check-ins from {first} to before {before}: "
+              f"{len(out)} booking(s), {sum(b[3] for b in out):,.0f}, not counted")
+    return bookings
+
+
+def exclusion_note(path):
+    """One line for the foot of the pages, so nobody wonders where the revenue went."""
+    return " · ".join(f"{unit_config.DISPLAY.get(p, p)} excludes bookings checking in before {MONTHS[b.month - 1]} {b.day}, {b.year}"
+                      for p, _f, b in load_exclusions(path))
+
+
+def load_streamline(pacing_dir, overrides_path=None, settings_path=None, exclusions_path=None):
     """Returns (property -> set of unit ids, qualifying bookings, last_sync datetime)."""
     groups = {k: set(v) for k, v in json.load(open(os.path.join(pacing_dir, "custom_groups.json"))).items()}
     missing = [g for g in REQUIRED_GROUPS if g not in groups]
@@ -212,6 +245,7 @@ def load_streamline(pacing_dir, overrides_path=None, settings_path=None):
     }
     apply_unit_overrides(units, overrides_path, known_ids)
     apply_unit_settings(units, settings_path)
+    bookings = apply_exclusions(bookings, units, load_exclusions(exclusions_path))
     return units, bookings, last_sync
 
 
@@ -287,7 +321,7 @@ def js_name(prop):
     return JS_NAMES.get(prop, prop)
 
 
-def patch_dashboard(html, budgets, current, last_year, today, generated, updated, v2_url=""):
+def patch_dashboard(html, budgets, current, last_year, today, generated, updated, v2_url="", note=""):
     for prop in PROPERTY_ORDER:
         for key, vals in (("goals", budgets[prop]), ("actuals", current[prop]), ("lastYear", last_year[prop])):
             pattern = re.compile(r'(unit:\s*"' + re.escape(js_name(prop)) + r'".*?' + key + r':\s*)\[[^\]]*\]', re.S)
@@ -299,7 +333,8 @@ def patch_dashboard(html, budgets, current, last_year, today, generated, updated
             (r'const PAGE_UPDATED\s*=\s*"[^"]*"', f'const PAGE_UPDATED = "{updated}"'),
             (r'const CURRENT_MONTH\s*=\s*\d+', f'const CURRENT_MONTH = {today.month}'),
             (r'const AS_OF_DATE\s*=\s*"[^"]*"', f'const AS_OF_DATE = "{today.isoformat()}"'),
-            (r'const V2_URL\s*=\s*"[^"]*"', f'const V2_URL = "{v2_url}"')):
+            (r'const V2_URL\s*=\s*"[^"]*"', f'const V2_URL = "{v2_url}"'),
+            (r'const EXCLUSION_NOTE\s*=\s*"[^"]*"', f'const EXCLUSION_NOTE = "{note}"')):
         html, n = re.subn(pattern, replacement, html)
         if n != 1:
             sys.exit(f"Template is missing {pattern.split()[1]} — nothing written.")
@@ -585,6 +620,7 @@ def build_v2_page(args, pacing_dir, units, bookings, budgets, today, generated, 
         "generated": generated, "pageUpdated": updated, "asOf": today.isoformat(),
         "year": today.year, "currentMonth": today.month, "v1Url": args.v1_url,
         "overrides": count_overrides(overrides_path), "settingsCount": info["settingsApplied"],
+        "exclusionNote": exclusion_note(args.exclusions or os.path.join(os.path.dirname(find_budgets(args.budgets)), "booking_exclusions.json")),
         "settingsVersion": unit_config.settings_version(settings_path),
         "matrix": {"loaded": info["matrixLoaded"], "rows": info["matrixRows"],
                    "matched": info["matrixMatched"], "unmatched": info["matrixUnmatched"]},
@@ -605,6 +641,7 @@ def main():
     ap.add_argument("--budgets", help="private budgets_2026.json (default: server path, or next to this script)")
     ap.add_argument("--overrides", help="private unit_overrides.json (default: next to the budgets file)")
     ap.add_argument("--settings", help="private unit_settings.json: published unit edits from Version 2 (default: next to the budgets file)")
+    ap.add_argument("--exclusions", help="private booking_exclusions.json: bookings left out of the figures (default: next to the budgets file)")
     ap.add_argument("--template", default=os.path.join(HERE, "dashboard_template.html"))
     ap.add_argument("--v2-out", help="also build Version 2 and write it to this file (e.g. /var/www/budget/v2/index.html)")
     ap.add_argument("--v2-template", default=os.path.join(HERE, "dashboard_template_v2.html"))
@@ -634,7 +671,9 @@ def main():
     webhook_file = args.webhook_file or os.path.join(os.path.dirname(budgets_path), "teams_webhook.url")
     units, bookings, last_sync = load_streamline(
         pacing_dir, args.overrides or os.path.join(os.path.dirname(budgets_path), "unit_overrides.json"),
-        args.settings or os.path.join(os.path.dirname(budgets_path), "unit_settings.json"))
+        args.settings or os.path.join(os.path.dirname(budgets_path), "unit_settings.json"),
+        args.exclusions or os.path.join(os.path.dirname(budgets_path), "booking_exclusions.json"))
+    note = exclusion_note(args.exclusions or os.path.join(os.path.dirname(budgets_path), "booking_exclusions.json"))
 
     print("=" * 66)
     print(f"  GCVR Budget Dashboard — Streamline  —  {today.month}/{today.day}/{today.year}")
@@ -673,7 +712,7 @@ def main():
         except Exception as e:                       # Version 1 must never depend on Version 2
             print(f"  !! Version 2 skipped: {e}")
     html = patch_dashboard(html, budgets, current, last_year, today, generated, updated,
-                           v2_url=args.v2_url if v2_html else "")
+                           v2_url=args.v2_url if v2_html else "", note=note)
 
     print_summary(budgets, current, today)
 

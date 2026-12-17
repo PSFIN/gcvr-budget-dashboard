@@ -661,7 +661,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
         <span><span class="dot dot-future"></span>Booked ahead</span>
     </div>
     <p class="refresh-note">Data as of <span id="refreshDate"></span> &nbsp;·&nbsp; Source: Streamline &amp; Sales Master Matrix &nbsp;·&nbsp; Updated automatically every morning<br>
-        Targets are set per property, so Target and Variance show only when Subcategory, Tag and Team are all selected.</p>
+        Targets are set per property, so Target and Variance show only when Subcategory, Tag and Team are all selected.<span id="exclNote"></span></p>
 </div>
 
 <div class="drawer-overlay" id="drawerOverlay"></div>
@@ -713,6 +713,7 @@ const sum  = (arr, idx) => idx.reduce((t, i) => t + (arr[i] || 0), 0);
 document.getElementById('asOfDate').textContent = APP.generated;
 document.getElementById('refreshDate').textContent = APP.generated;
 document.getElementById('pageUpdated').textContent = APP.pageUpdated;
+if (APP.exclusionNote) document.getElementById('exclNote').textContent = ' · ' + APP.exclusionNote;
 if (APP.v1Url) document.getElementById('v1Link').setAttribute('href', APP.v1Url);
 
 // ── Preferences (kept in this browser only) ──

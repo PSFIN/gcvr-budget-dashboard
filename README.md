@@ -133,6 +133,7 @@ The page keeps refreshing either way.
 | `teams_webhook.url` | `/home/ubuntu/budget-data/` | The Teams webhook address |
 | `history/` | `/home/ubuntu/budget-data/` | One small snapshot a day, for the week-over-week change |
 | `master_matrix.csv` | `/home/ubuntu/budget-data/` (optional) | The Sales Master Matrix exported as CSV. Gives Version 2 its subcategories (Restriction Class), tags and Dave/Jessica. Holds owner contracts: never in Git |
+| `booking_exclusions.json` | `/home/ubuntu/budget-data/` (optional) | Bookings left out of every figure, by property and check-in date: `{"exclude": [{"property": "YCBR", "checkin_from": "2026-01-01", "checkin_before": "2026-10-01"}]}`. Both pages show a footnote. Delete the entry and refresh to count them again |
 | `enable_v2` | `/home/ubuntu/budget-data/` (optional marker file, empty) | While it exists, the daily refresh also builds Version 2 at `/v2/` |
 | `unit_settings.json` | `/home/ubuntu/budget-data/` (optional) | Unit settings published for everyone (property, category, subcategory, tag, Dave/Jessica, region), made from the "Download changes" file of Version 2. A changed property also moves the unit on Version 1, so both pages keep the same totals |
 
